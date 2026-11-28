@@ -186,27 +186,22 @@ const norm=s=>s.trim().replace(/[.\s]+$/,"").replace(/\s+/g," ");
 const HINT_PLACES=new Set(Object.values(HINTS).flatMap(h=>h.c.map(x=>x[0].toLowerCase())));
 const isHintPlace=s=>HINT_PLACES.has(String(s||"").trim().toLowerCase());
 
-// 瀏覽器直接載入遠端圖片並轉成標準 400x300 PNG Blob
-function loadImgToBlob400x300(url, timeoutMs=18000){
-  return withTimeout(new Promise((res,rej)=>{
+// 等比裁切為 400x300 PNG，確保正方圖不會被拉扁變形
+function dataUrlToBlob400x300(dataUrl){
+  return new Promise((res,rej)=>{
     const img=new Image();
-    img.crossOrigin="anonymous";
     img.onload=()=>{
-      try{
-        const cv=document.createElement("canvas");
-        cv.width=400; cv.height=300;
-        const ctx=cv.getContext("2d");
-        ctx.fillStyle="#fff";
-        ctx.fillRect(0,0,400,300);
-        ctx.drawImage(img,0,0,400,300);
-        cv.toBlob(b=>b?res(b):rej(new Error("PNG 轉檔失敗")),"image/png");
-      }catch(err){
-        rej(new Error("圖片跨域轉檔失敗"));
-      }
+      const cv=document.createElement("canvas");
+      cv.width=400; cv.height=300;
+      const ctx=cv.getContext("2d");
+      const scale=Math.max(400/img.width, 300/img.height);
+      const w=img.width*scale, h=img.height*scale;
+      ctx.drawImage(img, (400-w)/2, (300-h)/2, w, h);
+      cv.toBlob(b=>b?res(b):rej(new Error("PNG 轉檔失敗")),"image/png");
     };
     img.onerror=()=>rej(new Error("圖片載入失敗"));
-    img.src=url;
-  }), timeoutMs);
+    img.src=dataUrl;
+  });
 }
 
 $("go").onclick=async()=>{
@@ -220,7 +215,7 @@ $("go").onclick=async()=>{
 
   busy=true;$("go").disabled=true;$("pic").style.display="none";blob=null;
   const t0 = performance.now();
-  say($("msg"),"📝 正在檢查英文句子...");
+  say($("msg"),"🎨 AI 正在繪製 3D 繪本插畫（約 4～8 秒，請稍候）...");
 
   try{
     const res=await withTimeout(fetch(GAS_URL,{
@@ -228,7 +223,7 @@ $("go").onclick=async()=>{
       redirect:"follow",
       headers:{"Content-Type":"text/plain;charset=utf-8"},
       body:JSON.stringify({action:"createAll",data:f})
-    }),15000);
+    }),35000);
     const result=await res.json();
     if(!result.ok)throw new Error(result.error||"後端發生未知錯誤");
 
@@ -243,15 +238,9 @@ $("go").onclick=async()=>{
     }
 
     $("f1").value=chk.a;$("f2").value=chk.b;$("f3").value=chk.c;
-    say($("msg"),"🎨 句子很棒！AI 正在繪製 3D 繪本插畫（約 6～15 秒）...");
 
-    // 先嘗試高畫質 Flux，若超時或忙碌自動切換極速 Turbo 備援
-    try{
-      blob = await loadImgToBlob400x300(result.imageUrl, 18000);
-    }catch(_){
-      say($("msg"),"⚡ 切換極速繪圖引擎中，請稍候...");
-      blob = await loadImgToBlob400x300(result.fallbackUrl, 15000);
-    }
+    const dataUrl="data:"+result.mimeType+";base64,"+result.base64;
+    blob=await dataUrlToBlob400x300(dataUrl);
 
     const elapsedSec = ((performance.now() - t0) / 1000).toFixed(1);
     $("img").src=URL.createObjectURL(blob);
