@@ -239,8 +239,13 @@ $("go").onclick=async()=>{
 
     $("f1").value=chk.a;$("f2").value=chk.b;$("f3").value=chk.c;
 
-    const dataUrl="data:"+result.mimeType+";base64,"+result.base64;
-    blob=await dataUrlToBlob400x300(dataUrl);
+    const cleanB64 = String(result.base64 || "").replace(/\s+/g, "");
+    const realMime = cleanB64.startsWith("iVBOR") ? "image/png"
+                   : cleanB64.startsWith("/9j/")  ? "image/jpeg"
+                   : (result.mimeType || "image/png");
+    const dataUrl = "data:" + realMime + ";base64," + cleanB64;
+    blob = await dataUrlToBlob400x300(dataUrl);
+
 
     const elapsedSec = ((performance.now() - t0) / 1000).toFixed(1);
     $("img").src=URL.createObjectURL(blob);
