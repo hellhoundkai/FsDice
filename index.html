@@ -148,22 +148,21 @@ function say(el,t,cls){el.textContent=t;el.className="msg "+(cls||"");}
 const NICK=/^[\u3400-\u9fffA-Za-z0-9_\- ]{1,12}$/;
 let busy=false;
 const WORDS=/^[A-Za-z][A-Za-z '\-]{0,39}$/;
-const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(Object.assign(new Error("timeout"),{code:"timeout"})),ms))]);
+const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(Object.assign(new Error("連線逾時"),{code:"timeout"})),ms))]);
 const norm=s=>s.trim().replace(/[.\s]+$/,"").replace(/\s+/g," ");
 
 const HINT_PLACES=new Set(Object.values(HINTS).flatMap(h=>h.c.map(x=>x[0].toLowerCase())));
 const isHintPlace=s=>HINT_PLACES.has(String(s||"").trim().toLowerCase());
 
-// SVG 備援清理與轉檔
 const BAD="script,foreignObject,image,text,tspan,style,iframe,audio,video,a,animate,set,animateTransform,animateMotion,filter";
 function cleanSvg(text){
   let s=String(text||"").replace(/```[a-z]*/gi,"");
   const i=s.search(/<svg[\s>]/i),j=s.toLowerCase().lastIndexOf("</svg>");
-  if(i<0||j<0||j<i)throw new Error("incomplete svg");
+  if(i<0||j<0||j<i)throw new Error("SVG 標籤不完整");
   s=s.slice(i,j+6).replace(/xlink:href/g,"href");
   if(!/<svg[^>]*\sxmlns\s*=/i.test(s))s=s.replace(/<svg/i,'<svg xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)"');
   const doc=new DOMParser().parseFromString(s,"image/svg+xml");
-  if(doc.querySelector("parsererror"))throw new Error("invalid svg");
+  if(doc.querySelector("parsererror"))throw new Error("SVG 語法解析失敗");
   const root=doc.documentElement;
   root.querySelectorAll(BAD).forEach(e=>e.remove());
   root.setAttribute("viewBox","0 0 400 300");
@@ -172,8 +171,7 @@ function cleanSvg(text){
   return new XMLSerializer().serializeToString(root);
 }
 
-// 將點陣圖或 SVG 統一縮放轉存為 400x300 PNG Blob
-function dataUrlToBlob400x300(dataUrl){
+function svgToBlob400x300(cleanSvgStr){
   return new Promise((res,rej)=>{
     const img=new Image();
     img.onload=()=>{
@@ -183,10 +181,10 @@ function dataUrlToBlob400x300(dataUrl){
       ctx.fillStyle="#fff";
       ctx.fillRect(0,0,400,300);
       ctx.drawImage(img,0,0,400,300);
-      cv.toBlob(b=>b?res(b):rej(new Error("png failed")),"image/png");
+      cv.toBlob(b=>b?res(b):rej(new Error("PNG 轉檔失敗")),"image/png");
     };
-    img.onerror=()=>rej(new Error("image load failed"));
-    img.src=dataUrl;
+    img.onerror=()=>rej(new Error("圖片渲染失敗"));
+    img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(cleanSvgStr);
   });
 }
 
@@ -201,45 +199,47 @@ $("go").onclick=async()=>{
   if(!GAS_URL||GAS_URL.includes("貼上你的"))return say($("msg"),"尚未設定 GAS_URL 後端網址，請聯絡老師","err");
 
   busy=true;$("go").disabled=true;$("pic").style.display="none";blob=null;
-  try{
-    say($("msg"),"⚡ AI 極速檢查與作畫中（約 3～5 秒）🎨");
-    const res=await withTimeout(fetch(GAS_URL,{
-      method:"POST",
-      body:JSON.stringify({action:"createAll",data:f})
-    }),30000);
-    const result=await res.json();
-    if(!result.ok)throw new Error(result.error||"生成失敗");
+  
+  // 內建自動重試一次（應對偶發的網路或 SVG 語法瑕疵）
+  for(let attempt=1; attempt<=2; attempt++){
+    try{
+      say($("msg"),attempt===1?"⚡ AI 檢查句子並作畫中（約 3～5 秒）🎨":"🔄 自動重新繪製中，請稍候 🎨");
+      const res=await withTimeout(fetch(GAS_URL,{
+        method:"POST",
+        body:JSON.stringify({action:"createAll",data:f})
+      }),25000);
+      const result=await res.json();
+      if(!result.ok)throw new Error(result.error||"後端發生未知錯誤");
 
-    const chk=result.chk;
-    if(!chk.match){
-      say($("msg"),`❌ "${f.a}"${chk.zh?"（"+chk.zh+"）":""} 不屬於 ${topic} ${ZH[topic]} 喔！請換一個再試。`,"err");
-      busy=false;$("go").disabled=false;return;
-    }
-    if(!chk.placeOk&&!isHintPlace(f.c)&&!isHintPlace(chk.c)){
-      say($("msg"),`❌ "It is in ${chk.c}." 這個地點通常不用 in，請換一個地點。`,"err");
-      busy=false;$("go").disabled=false;return;
-    }
+      const chk=result.chk;
+      if(!chk.match){
+        say($("msg"),`❌ "${f.a}"${chk.zh?"（"+chk.zh+"）":""} 不屬於 ${topic} ${ZH[topic]} 喔！請換一個再試。`,"err");
+        busy=false;$("go").disabled=false;return;
+      }
+      if(!chk.placeOk&&!isHintPlace(f.c)&&!isHintPlace(chk.c)){
+        say($("msg"),`❌ "It is in ${chk.c}." 這個地點通常不用 in，請換一個地點。`,"err");
+        busy=false;$("go").disabled=false;return;
+      }
 
-    // 自動套用修正後的單字與冠詞
-    $("f1").value=chk.a;$("f2").value=chk.b;$("f3").value=chk.c;
-
-    if(result.type==="raster"){
-      blob=await dataUrlToBlob400x300(`data:${result.mimeType};base64,${result.base64}`);
-    }else{
+      $("f1").value=chk.a;$("f2").value=chk.b;$("f3").value=chk.c;
       const clean=cleanSvg(result.svgText);
-      blob=await dataUrlToBlob400x300("data:image/svg+xml;charset=utf-8,"+encodeURIComponent(clean));
-    }
+      blob=await svgToBlob400x300(clean);
 
-    $("img").src=URL.createObjectURL(blob);
-    $("pic").style.display="block";
-    $("up").dataset.name=u.replace(/\s+/g,"_");
-    $("up").disabled=false;
-    $("folderRow").style.display="none";
-    say($("upmsg"),"");
-    say($("msg"),"Done! 完成了 🎉","ok");
-    $("pic").scrollIntoView({behavior:"smooth"});
-  }catch(e){
-    say($("msg"),e.code==="timeout"?"連線逾時，請再按一次 Create":"畫圖時遇到一點小塞車，請再按一次 Create","err");
+      $("img").src=URL.createObjectURL(blob);
+      $("pic").style.display="block";
+      $("up").dataset.name=u.replace(/\s+/g,"_");
+      $("up").disabled=false;
+      $("folderRow").style.display="none";
+      say($("upmsg"),"");
+      say($("msg"),"Done! 完成了 🎉","ok");
+      $("pic").scrollIntoView({behavior:"smooth"});
+      busy=false;$("go").disabled=false;
+      return;
+    }catch(e){
+      if(attempt===2){
+        say($("msg"),"❌ " + (e.message || "生成失敗，請再按一次 Create"),"err");
+      }
+    }
   }
   busy=false;$("go").disabled=false;
 };
