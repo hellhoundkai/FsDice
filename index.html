@@ -186,38 +186,27 @@ const norm=s=>s.trim().replace(/[.\s]+$/,"").replace(/\s+/g," ");
 const HINT_PLACES=new Set(Object.values(HINTS).flatMap(h=>h.c.map(x=>x[0].toLowerCase())));
 const isHintPlace=s=>HINT_PLACES.has(String(s||"").trim().toLowerCase());
 
-const BAD="script,foreignObject,image,text,tspan,style,iframe,audio,video,a,animate,set,animateTransform,animateMotion,filter";
-function cleanSvg(text){
-  let s=String(text||"").replace(/```[a-z]*/gi,"");
-  const i=s.search(/<svg[\s>]/i),j=s.toLowerCase().lastIndexOf("</svg>");
-  if(i<0||j<0||j<i)throw new Error("SVG 標籤不完整");
-  s=s.slice(i,j+6).replace(/xlink:href/g,"href");
-  if(!/<svg[^>]*\sxmlns\s*=/i.test(s))s=s.replace(/<svg/i,'<svg xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)"');
-  const doc=new DOMParser().parseFromString(s,"image/svg+xml");
-  if(doc.querySelector("parsererror"))throw new Error("SVG 語法解析失敗");
-  const root=doc.documentElement;
-  root.querySelectorAll(BAD).forEach(e=>e.remove());
-  root.setAttribute("viewBox","0 0 400 300");
-  root.setAttribute("width","400");
-  root.setAttribute("height","300");
-  return new XMLSerializer().serializeToString(root);
-}
-
-function dataUrlToBlob400x300(dataUrl){
-  return new Promise((res,rej)=>{
+// 瀏覽器直接載入遠端圖片並轉成標準 400x300 PNG Blob
+function loadImgToBlob400x300(url, timeoutMs=18000){
+  return withTimeout(new Promise((res,rej)=>{
     const img=new Image();
+    img.crossOrigin="anonymous";
     img.onload=()=>{
-      const cv=document.createElement("canvas");
-      cv.width=400; cv.height=300;
-      const ctx=cv.getContext("2d");
-      ctx.fillStyle="#fff";
-      ctx.fillRect(0,0,400,300);
-      ctx.drawImage(img,0,0,400,300);
-      cv.toBlob(b=>b?res(b):rej(new Error("PNG 轉檔失敗")),"image/png");
+      try{
+        const cv=document.createElement("canvas");
+        cv.width=400; cv.height=300;
+        const ctx=cv.getContext("2d");
+        ctx.fillStyle="#fff";
+        ctx.fillRect(0,0,400,300);
+        ctx.drawImage(img,0,0,400,300);
+        cv.toBlob(b=>b?res(b):rej(new Error("PNG 轉檔失敗")),"image/png");
+      }catch(err){
+        rej(new Error("圖片跨域轉檔失敗"));
+      }
     };
     img.onerror=()=>rej(new Error("圖片載入失敗"));
-    img.src=dataUrl;
-  });
+    img.src=url;
+  }), timeoutMs);
 }
 
 $("go").onclick=async()=>{
@@ -231,7 +220,7 @@ $("go").onclick=async()=>{
 
   busy=true;$("go").disabled=true;$("pic").style.display="none";blob=null;
   const t0 = performance.now();
-  say($("msg"),"🎨 AI 插畫師精細繪製中（約 8～15 秒，請稍候）...");
+  say($("msg"),"📝 正在檢查英文句子...");
 
   try{
     const res=await withTimeout(fetch(GAS_URL,{
@@ -239,7 +228,7 @@ $("go").onclick=async()=>{
       redirect:"follow",
       headers:{"Content-Type":"text/plain;charset=utf-8"},
       body:JSON.stringify({action:"createAll",data:f})
-    }),50000);
+    }),15000);
     const result=await res.json();
     if(!result.ok)throw new Error(result.error||"後端發生未知錯誤");
 
@@ -254,14 +243,14 @@ $("go").onclick=async()=>{
     }
 
     $("f1").value=chk.a;$("f2").value=chk.b;$("f3").value=chk.c;
+    say($("msg"),"🎨 句子很棒！AI 正在繪製 3D 繪本插畫（約 6～15 秒）...");
 
-    if(result.mode==="raster"){
-      const dataUrl="data:"+result.mimeType+";base64,"+result.base64;
-      blob=await dataUrlToBlob400x300(dataUrl);
-    }else{
-      const clean=cleanSvg(result.svgText);
-      const svgUrl="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(clean);
-      blob=await dataUrlToBlob400x300(svgUrl);
+    // 先嘗試高畫質 Flux，若超時或忙碌自動切換極速 Turbo 備援
+    try{
+      blob = await loadImgToBlob400x300(result.imageUrl, 18000);
+    }catch(_){
+      say($("msg"),"⚡ 切換極速繪圖引擎中，請稍候...");
+      blob = await loadImgToBlob400x300(result.fallbackUrl, 15000);
     }
 
     const elapsedSec = ((performance.now() - t0) / 1000).toFixed(1);
