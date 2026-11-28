@@ -18,7 +18,10 @@ h1{font-size:1.7rem;margin:.2em 0}
 .card{background:var(--card);border:2px solid var(--line);border-radius:18px;padding:16px;margin-bottom:16px}
 .step{font-weight:800;color:var(--accent);margin-bottom:8px}
 label.name{display:block;font-weight:700}
+.name-row{display:flex;gap:8px;align-items:center;margin-top:6px}
 input[type=text]{font:inherit;color:var(--ink);background:var(--bg);border:2px solid var(--line);border-radius:10px;padding:8px 10px;width:100%}
+.dice-btn{font:inherit;font-weight:800;white-space:nowrap;padding:8px 12px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;transition:transform .1s}
+.dice-btn:active{transform:scale(0.95);background:var(--accent2);color:#fff}
 .topics{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px}
 .topics button{font:inherit;font-weight:700;padding:12px 6px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 .topics button[aria-pressed=true]{background:var(--accent2);border-color:var(--accent2);color:#fff}
@@ -43,7 +46,7 @@ input[type=text]{font:inherit;color:var(--ink);background:var(--bg);border:2px s
 .btn.blue{background:var(--accent2)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 #pic{display:none;text-align:center}
-#pic img{max-width:100%;width:400px;height:auto;border-radius:14px;border:2px solid var(--line);background:#fff}
+#pic img{max-width:100%;width:400px;height:auto;border-radius:14px;border:2px solid var(--line);background:#fff;box-shadow:0 6px 18px rgba(0,0,0,.1)}
 .msg{min-height:1.4em;margin-top:8px;font-weight:700}
 .err{color:#d6336c}.ok{color:#2b9348}
 .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
@@ -52,12 +55,15 @@ input[type=text]{font:inherit;color:var(--ink);background:var(--bg);border:2px s
 <body>
 <main>
 <h1>🎲 AI Story Dice</h1>
-<p class="sub">擲骰子 → 選主題 → 填句子 → 產生圖片 → 一鍵上傳!</p>
+<p class="sub">擲骰子 → 選主題 → 填句子 → 產生高畫質插畫 → 一鍵上傳!</p>
 
 <div class="card">
   <div class="step">Step 1 · Nickname 暱稱</div>
-  <label class="name">請輸入你的暱稱
-    <input type="text" id="user" maxlength="12" placeholder="例如 森上梅友前" autocomplete="off">
+  <label class="name">你的搞笑代號（可直接用或自己改）
+    <div class="name-row">
+      <input type="text" id="user" maxlength="12" autocomplete="off">
+      <button type="button" class="dice-btn" id="rerollName">🎲 換一個</button>
+    </div>
   </label>
 </div>
 
@@ -81,7 +87,7 @@ input[type=text]{font:inherit;color:var(--ink);background:var(--bg);border:2px s
 </div>
 
 <div class="card" id="pic">
-  <div class="step">Your picture 你的圖片 (400×300)</div>
+  <div class="step">Your picture 你的作品 (400×300)</div>
   <img id="img" alt="Generated picture">
   <div class="row">
     <button class="btn blue" id="up" style="font-size:1.2rem;padding:16px 28px">☁️ 一鍵上傳雲端資料夾</button>
@@ -97,193 +103,15 @@ input[type=text]{font:inherit;color:var(--ink);background:var(--bg);border:2px s
 </main>
 
 <script>
-// ⚠️ 請把下方網址換成你部署完成的 Google Apps Script 網頁應用程式網址
-const GAS_URL = "https://script.google.com/macros/s/AKfycbwQSO5ddZrV56muSpPoRLOixW9wm2SJA6KDhiqF77mHoRY1oj0lllNL-N0-fEJ3Z0cy/exec";
+// ⚠️ 請換成你的 Google Apps Script 網頁應用程式網址
+const GAS_URL = "https://script.google.com/macros/s/AKfycbyKrwNdiA0u_y53D3hiw3iBGWwXHq6GHTJPv0_sYSo/dev";
 const FOLDER = "https://drive.google.com/drive/folders/12epf0d7z9IZKIWqKLDbQhFe0jgDnzEPB?usp=drive_link";
 
-const TOPICS=["animals","transportation","food","instruments","toys","clothes"];
-const EMO={animals:"🐶",transportation:"🚌",food:"🍎",instruments:"🎸",toys:"🧸",clothes:"👕"};
-const ZH={animals:"動物",transportation:"交通工具",food:"食物",instruments:"樂器",toys:"玩具",clothes:"衣服"};
-const $=id=>document.getElementById(id);
-let topic="",blob=null;
-
-TOPICS.forEach(t=>{
-  const b=document.createElement("button");
-  b.innerHTML=EMO[t]+"<br>"+t+"<br><small>"+ZH[t]+"</small>";b.setAttribute("aria-pressed","false");
-  b.onclick=()=>{topic=t;$("topicShow").textContent=t;renderHints();
-    document.querySelectorAll(".topics button").forEach(x=>x.setAttribute("aria-pressed",x===b));};
-  $("topics").appendChild(b);
-});
-
-const HINTS={
-  animals:{a:[["a lion","獅子"],["a rabbit","兔子"],["a panda","熊貓"],["a dolphin","海豚"]],b:[["orange","橘色"],["black","黑色"],["brown","棕色"],["gray","灰色"]],c:[["a zoo","動物園"],["a garden","花園"],["a forest","森林"],["the sea","大海"]]},
-  transportation:{a:[["a bus","公車"],["a train","火車"],["an airplane","飛機"],["a bicycle","腳踏車"]],b:[["red","紅色"],["blue","藍色"],["yellow","黃色"],["silver","銀色"]],c:[["a city","城市"],["a station","車站"],["the sky","天空"],["a park","公園"]]},
-  food:{a:[["a pizza","披薩"],["a cake","蛋糕"],["an apple","蘋果"],["an ice cream","冰淇淋"]],b:[["red","紅色"],["yellow","黃色"],["pink","粉紅色"],["brown","棕色"]],c:[["a kitchen","廚房"],["a box","盒子"],["a basket","籃子"],["a bowl","碗"]]},
-  instruments:{a:[["a guitar","吉他"],["a piano","鋼琴"],["a drum","鼓"],["a violin","小提琴"]],b:[["brown","棕色"],["black","黑色"],["yellow","黃色"],["blue","藍色"]],c:[["a music room","音樂教室"],["a classroom","教室"],["a park","公園"],["a house","房子"]]},
-  toys:{a:[["a teddy bear","泰迪熊"],["a robot","機器人"],["a kite","風箏"],["a doll","娃娃"]],b:[["pink","粉紅色"],["blue","藍色"],["green","綠色"],["yellow","黃色"]],c:[["a bedroom","臥室"],["a toy shop","玩具店"],["the sky","天空"],["a house","房子"]]},
-  clothes:{a:[["a hat","帽子"],["a dress","洋裝"],["a T-shirt","T恤"],["a coat","外套"]],b:[["yellow","黃色"],["purple","紫色"],["white","白色"],["red","紅色"]],c:[["a shop","商店"],["a bag","袋子"],["a box","盒子"],["a bedroom","臥室"]]}
-};
-
-function renderHints(){
-  [["a","h1","f1"],["b","h2","f2"],["c","h3","f3"]].forEach(([k,hid,fid])=>{
-    const box=$(hid);box.innerHTML="";
-    if(!topic){const s=document.createElement("span");s.className="hint-empty";s.textContent="👆 先選骰子主題,這裡會出現提示";box.appendChild(s);return;}
-    HINTS[topic][k].forEach(([en,zh])=>{
-      const b=document.createElement("button");b.type="button";b.className="chip";
-      b.innerHTML=en+"<small>"+zh+"</small>";
-      b.onclick=()=>{$(fid).value=en;$(fid).focus();};
-      box.appendChild(b);
-    });
-  });
-}
-
-$("hintBtn").onclick=()=>{
-  const on=$("hintBtn").getAttribute("aria-pressed")!=="true";
-  $("hintBtn").setAttribute("aria-pressed",on);$("hintBtn").textContent=on?"💡 提示 ON":"💡 提示 OFF";
-  $("sentence").classList.toggle("nohints",!on);
-};
-renderHints();
-
-function say(el,t,cls){el.textContent=t;el.className="msg "+(cls||"");}
-const NICK=/^[\u3400-\u9fffA-Za-z0-9_\- ]{1,12}$/;
-let busy=false;
-const WORDS=/^[A-Za-z][A-Za-z '\-]{0,39}$/;
-const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(Object.assign(new Error("連線逾時"),{code:"timeout"})),ms))]);
-const norm=s=>s.trim().replace(/[.\s]+$/,"").replace(/\s+/g," ");
-
-const HINT_PLACES=new Set(Object.values(HINTS).flatMap(h=>h.c.map(x=>x[0].toLowerCase())));
-const isHintPlace=s=>HINT_PLACES.has(String(s||"").trim().toLowerCase());
-
-const BAD="script,foreignObject,image,text,tspan,style,iframe,audio,video,a,animate,set,animateTransform,animateMotion,filter";
-function cleanSvg(text){
-  let s=String(text||"").replace(/```[a-z]*/gi,"");
-  const i=s.search(/<svg[\s>]/i),j=s.toLowerCase().lastIndexOf("</svg>");
-  if(i<0||j<0||j<i)throw new Error("SVG 標籤不完整");
-  s=s.slice(i,j+6).replace(/xlink:href/g,"href");
-  if(!/<svg[^>]*\sxmlns\s*=/i.test(s))s=s.replace(/<svg/i,'<svg xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)"');
-  const doc=new DOMParser().parseFromString(s,"image/svg+xml");
-  if(doc.querySelector("parsererror"))throw new Error("SVG 語法解析失敗");
-  const root=doc.documentElement;
-  root.querySelectorAll(BAD).forEach(e=>e.remove());
-  root.setAttribute("viewBox","0 0 400 300");
-  root.setAttribute("width","400");
-  root.setAttribute("height","300");
-  return new XMLSerializer().serializeToString(root);
-}
-
-function svgToBlob400x300(cleanSvgStr){
-  return new Promise((res,rej)=>{
-    const img=new Image();
-    img.onload=()=>{
-      const cv=document.createElement("canvas");
-      cv.width=400; cv.height=300;
-      const ctx=cv.getContext("2d");
-      ctx.fillStyle="#fff";
-      ctx.fillRect(0,0,400,300);
-      ctx.drawImage(img,0,0,400,300);
-      cv.toBlob(b=>b?res(b):rej(new Error("PNG 轉檔失敗")),"image/png");
-    };
-    img.onerror=()=>rej(new Error("圖片渲染失敗"));
-    img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(cleanSvgStr);
-  });
-}
-
-$("go").onclick=async()=>{
-  if(busy)return;
-  const u=$("user").value.trim();
-  const f={topic,a:norm($("f1").value),b:norm($("f2").value),c:norm($("f3").value)};
-  if(!NICK.test(u))return say($("msg"),"請輸入你的暱稱（中文、英文或數字，最多 12 字，不要有符號）","err");
-  if(!topic)return say($("msg"),"Please choose a topic! 請選擇主題","err");
-  if(!f.a||!f.b||!f.c)return say($("msg"),"Please fill in all the blanks! 請填完所有空格","err");
-  if(![f.a,f.b,f.c].every(s=>WORDS.test(s)))return say($("msg"),"請只用英文字母輸入（不要用中文、數字或符號，每格最多 40 字）","err");
-  if(!GAS_URL||GAS_URL.includes("貼上你的"))return say($("msg"),"尚未設定 GAS_URL 後端網址，請聯絡老師","err");
-
-  busy=true;$("go").disabled=true;$("pic").style.display="none";blob=null;
-  
-  // 內建自動重試一次（應對偶發的網路或 SVG 語法瑕疵）
-  for(let attempt=1; attempt<=2; attempt++){
-    try{
-      say($("msg"),attempt===1?"⚡ AI 檢查句子並作畫中（約 3～5 秒）🎨":"🔄 自動重新繪製中，請稍候 🎨");
-      const res=await withTimeout(fetch(GAS_URL,{
-        method:"POST",
-        body:JSON.stringify({action:"createAll",data:f})
-      }),25000);
-      const result=await res.json();
-      if(!result.ok)throw new Error(result.error||"後端發生未知錯誤");
-
-      const chk=result.chk;
-      if(!chk.match){
-        say($("msg"),`❌ "${f.a}"${chk.zh?"（"+chk.zh+"）":""} 不屬於 ${topic} ${ZH[topic]} 喔！請換一個再試。`,"err");
-        busy=false;$("go").disabled=false;return;
-      }
-      if(!chk.placeOk&&!isHintPlace(f.c)&&!isHintPlace(chk.c)){
-        say($("msg"),`❌ "It is in ${chk.c}." 這個地點通常不用 in，請換一個地點。`,"err");
-        busy=false;$("go").disabled=false;return;
-      }
-
-      $("f1").value=chk.a;$("f2").value=chk.b;$("f3").value=chk.c;
-      const clean=cleanSvg(result.svgText);
-      blob=await svgToBlob400x300(clean);
-
-      $("img").src=URL.createObjectURL(blob);
-      $("pic").style.display="block";
-      $("up").dataset.name=u.replace(/\s+/g,"_");
-      $("up").disabled=false;
-      $("folderRow").style.display="none";
-      say($("upmsg"),"");
-      say($("msg"),"Done! 完成了 🎉","ok");
-      $("pic").scrollIntoView({behavior:"smooth"});
-      busy=false;$("go").disabled=false;
-      return;
-    }catch(e){
-      if(attempt===2){
-        say($("msg"),"❌ " + (e.message || "生成失敗，請再按一次 Create"),"err");
-      }
-    }
-  }
-  busy=false;$("go").disabled=false;
-};
-
-$("up").onclick=async()=>{
-  if(!blob)return;
-  const name=$("up").dataset.name+".png";
-  $("up").disabled=true;
-  say($("upmsg"),"正在上傳至老師的雲端資料夾... ☁️");
-  
-  try{
-    const base64=await new Promise((resolve,reject)=>{
-      const reader=new FileReader();
-      reader.onloadend=()=>resolve(reader.result);
-      reader.onerror=reject;
-      reader.readAsDataURL(blob);
-    });
-
-    const res=await fetch(GAS_URL,{
-      method:"POST",
-      body:JSON.stringify({action:"upload",filename:name,base64:base64})
-    });
-    const data=await res.json();
-    if(!data.ok)throw new Error(data.error||"上傳失敗");
-
-    say($("upmsg"),"✅ 上傳成功！作品已直接存進老師的雲端硬碟資料夾 🎉","ok");
-    $("folderRow").style.display="flex";
-  }catch(e){
-    $("up").disabled=false;
-    say($("upmsg"),"❌ 上傳失敗（"+e.message+"），請長按上方圖片存檔，再點下方開啟資料夾手動上傳","err");
-    $("folderRow").style.display="flex";
-  }
-};
-
-$("openFolder").onclick=()=>window.open(FOLDER,"_blank");
-
-$("again").onclick=()=>{
-  $("folderRow").style.display="none";
-  ["f1","f2","f3"].forEach(i=>$(i).value="");
-  $("pic").style.display="none";
-  blob=null;
-  say($("msg"),"");
-  window.scrollTo({top:0,behavior:"smooth"});
-};
-</script>
-</body>
-</html>
+// 內建 36 組搞笑代號，一進網頁自動預填
+const FUNNY_NAMES = [
+  "森上梅友前", "梅川伊芙", "吳聊男子", "甘安捏", "珍奶去冰微糖",
+  "水豚君本尊", "香菜終結者", "作業寫不完", "早八睡過頭", "吉娃娃之王",
+  "麥當勞歡樂送", "全村的希望", "考卷寫不完", "佛系小畫家", "靈魂繪師",
+  "發呆冠軍", "雞排要切不辣", "貢丸湯不加丸", "愛睏的樹懶", "會飛的豬",
+  "香蕉你個芭樂", "夏夕夏景", "林北五告讚", "蘇胡到睡著", "史蒂芬周",
+  "金城武分武", "蔡依林分林", "哈利波特大", "鋼鐵人沒電", "蜘蛛
