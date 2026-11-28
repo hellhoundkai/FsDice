@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>漂浮照片牆（Google 雲端硬碟）</title>
+<style>
+:root{--bg:#eaf4fb;--ink:#12324a;--card:#fff;--muted:#5b7a90;--accent:#0b7fc2;--shadow:rgba(18,50,74,.25)}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1b2a;--ink:#e8f1f8;--card:#1b2f44;--muted:#9bb5c9;--accent:#4db3f0;--shadow:rgba(0,0,0,.5)}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg) url("背景/背景.JPG") center/cover no-repeat fixed;color:var(--ink);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",Arial,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0;overflow:hidden}
+.card{position:absolute;left:0;top:0;background:var(--card);padding:8px 8px 6px;border-radius:12px;box-shadow:0 8px 22px var(--shadow);will-change:transform;cursor:zoom-in;user-select:none}
+.card img{display:block;width:100%;height:auto;max-height:220px;object-fit:cover;border-radius:6px;pointer-events:none}
+.card .by{font-size:14px;margin-top:6px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#status{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:18px;pointer-events:none;text-align:center;padding:24px}
+#up{position:fixed;right:16px;bottom:16px;z-index:5;padding:12px 18px;border-radius:999px;background:var(--accent);color:#fff;text-decoration:none;font-size:16px;box-shadow:0 6px 18px var(--shadow);display:none}
+#lb{position:fixed;inset:0;background:rgba(0,0,0,.8);display:none;align-items:center;justify-content:center;z-index:10;flex-direction:column;cursor:zoom-out}
+#lb img{max-width:92vw;max-height:80vh;border-radius:8px}
+#lb div{color:#fff;margin-top:12px;font-size:18px}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="status">載入中…</div>
+<a id="up" target="_blank" rel="noopener">我要上傳照片</a>
+<div id="lb"><img id="lbimg" alt=""><div id="lbname"></div></div>
+<script>
+// ====== 設定區：把你的資料填在這裡 ======
+var CONFIG = {
+  FOLDER_ID: "12epf0d7z9IZKIWqKLDbQhFe0jgDnzEPB",   // 資料夾網址 .../folders/【這一段】
+  API_KEY:   "AIzaSyCR56KvFwgoXRXfeRMV5w3rijuELZfhTdk",  // Google Cloud 的 Drive API 金鑰
+  UPLOAD_URL: "",                           // 選填：上傳用的 Google 表單網址，填了右下角就會出現上傳按鈕
+  MAX_PHOTOS: 15,                           // 畫面上同時顯示最新的幾張
+  REFRESH_SECONDS: 30                       // 每幾秒檢查一次有沒有新照片
+};
+// =========================================
+
+var stage=document.getElementById('stage'),statusEl=document.getElementById('status'),
+lb=document.getElementById('lb'),lbimg=document.getElementById('lbimg'),lbname=document.getElementById('lbname'),
+cards={};
+
+if(CONFIG.UPLOAD_URL){var up=document.getElementById('up');up.href=CONFIG.UPLOAD_URL;up.style.display='block'}
+
+function rnd(a,b){return a+Math.random()*(b-a)}
+
+// 圖片下方顯示「BY 檔名」（不含副檔名）
+function authorOf(f){
+  return f.name.replace(/\.[^.]+$/,'')||'未命名';
+}
+
+function addCard(f){
+  if(cards[f.id])return;
+  var el=document.createElement('div');el.className='card';
+  var w=Math.round(rnd(130,210));el.style.width=w+'px';
+  var img=document.createElement('img');img.alt='';
+  img.src='https://drive.google.com/thumbnail?id='+encodeURIComponent(f.id)+'&sz=w800';
+  var who=authorOf(f);
+  var by=document.createElement('div');by.className='by';by.textContent='BY '+who;
+  el.appendChild(img);el.appendChild(by);stage.appendChild(el);
+  var c={el:el,w:w,h:200,paused:false,name:who,src:img.src,
+    x:rnd(0,Math.max(10,innerWidth-w)),y:rnd(0,Math.max(10,innerHeight-200)),
+    vx:rnd(.25,.7)*(Math.random()<.5?-1:1),vy:rnd(.2,.55)*(Math.random()<.5?-1:1)};
+  img.onload=function(){c.h=el.offsetHeight};
+  el.addEventListener('mouseenter',function(){c.paused=true});
+  el.addEventListener('mouseleave',function(){c.paused=false});
+  el.addEventListener('click',function(){lbimg.src=c.src.replace('w800','w1600');lbname.textContent='BY '+c.name;lb.style.display='flex'});
+  cards[f.id]=c;
+}
+lb.addEventListener('click',function(){lb.style.display='none'});
+
+var reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function tick(){
+  var W=innerWidth,H=innerHeight;
+  for(var id in cards){
+    var c=cards[id];
+    if(!c.paused&&!reduce){
+      c.x+=c.vx;c.y+=c.vy;
+      if(c.x<0){c.x=0;c.vx=Math.abs(c.vx)}
+      if(c.x>W-c.w){c.x=W-c.w;c.vx=-Math.abs(c.vx)}
+      if(c.y<0){c.y=0;c.vy=Math.abs(c.vy)}
+      if(c.y>H-c.h){c.y=H-c.h;c.vy=-Math.abs(c.vy)}
+    }
+    c.el.style.transform='translate('+c.x.toFixed(1)+'px,'+c.y.toFixed(1)+'px)';
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+async function load(){
+  if(CONFIG.FOLDER_ID.indexOf('貼在這裡')>-1||CONFIG.API_KEY.indexOf('貼在這裡')>-1){
+    statusEl.textContent='請先在程式碼最上方的 CONFIG 填入 FOLDER_ID 與 API_KEY';return;
+  }
+  var q="'"+CONFIG.FOLDER_ID+"' in parents and mimeType contains 'image/' and trashed=false";
+  var url='https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(q)+
+    '&fields='+encodeURIComponent('files(id,name,owners(displayName),createdTime)')+
+    '&orderBy=createdTime%20desc&pageSize='+Math.min(100,Math.max(1,CONFIG.MAX_PHOTOS))+'&key='+encodeURIComponent(CONFIG.API_KEY);
+  try{
+    var r=await fetch(url);
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    var data=await r.json(),files=data.files||[],seen={};
+    files.forEach(function(f){seen[f.id]=1;addCard(f)});
+    for(var id in cards){if(!seen[id]){cards[id].el.remove();delete cards[id]}}
+    statusEl.style.display=files.length?'none':'flex';
+    if(!files.length)statusEl.textContent='資料夾裡還沒有照片';
+  }catch(e){
+    if(!Object.keys(cards).length){statusEl.style.display='flex';
+      statusEl.textContent='讀取失敗（'+e.message+'）：請確認資料夾已設為「知道連結的任何人可檢視」，且 API 金鑰正確';}
+  }
+}
+load();
+setInterval(load,Math.max(10,CONFIG.REFRESH_SECONDS)*1000);
+</script>
+</body>
+</html>
+
+
