@@ -186,8 +186,8 @@ const norm=s=>s.trim().replace(/[.\s]+$/,"").replace(/\s+/g," ");
 const HINT_PLACES=new Set(Object.values(HINTS).flatMap(h=>h.c.map(x=>x[0].toLowerCase())));
 const isHintPlace=s=>HINT_PLACES.has(String(s||"").trim().toLowerCase());
 
-// 等比裁切為 400x300 PNG，確保正方圖不會被拉扁變形
-function dataUrlToBlob400x300(dataUrl){
+// 等比裁切為 400x300 PNG，並在右上角疊加漫畫泡泡對話框
+function dataUrlToBlob400x300(dataUrl, speechText){
   return new Promise((res,rej)=>{
     const img=new Image();
     img.onload=()=>{
@@ -197,6 +197,53 @@ function dataUrlToBlob400x300(dataUrl){
       const scale=Math.max(400/img.width, 300/img.height);
       const w=img.width*scale, h=img.height*scale;
       ctx.drawImage(img, (400-w)/2, (300-h)/2, w, h);
+
+      if (speechText) {
+        ctx.save();
+        ctx.font = '900 16px "Comic Sans MS", "Nunito", "Segoe UI", sans-serif';
+        const padX = 14;
+        const textW = ctx.measureText(speechText).width;
+        const bw = Math.min(textW + padX * 2, 260);
+        const bh = 36;
+        const bx = 400 - bw - 14;
+        const by = 14;
+        const r = 14;
+
+        // 泡泡陰影
+        ctx.shadowColor = "rgba(0,0,0,0.28)";
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 3;
+
+        // 白色泡泡主體＋左下角小尾巴
+        ctx.fillStyle = "#ffffff";
+        ctx.strokeStyle = "#222222";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(bx + r, by);
+        ctx.lineTo(bx + bw - r, by);
+        ctx.quadraticCurveTo(bx + bw, by, bx + bw, by + r);
+        ctx.lineTo(bx + bw, by + bh - r);
+        ctx.quadraticCurveTo(bx + bw, by + bh, bx + bw - r, by + bh);
+        ctx.lineTo(bx + 34, by + bh);
+        ctx.lineTo(bx + 18, by + bh + 14);
+        ctx.lineTo(bx + 20, by + bh);
+        ctx.lineTo(bx + r, by + bh);
+        ctx.quadraticCurveTo(bx, by + bh, bx, by + bh - r);
+        ctx.lineTo(bx, by + r);
+        ctx.quadraticCurveTo(bx, by, bx + r, by);
+        ctx.closePath();
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.stroke();
+
+        // 泡泡文字
+        ctx.fillStyle = "#d62828";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(speechText, bx + bw / 2, by + bh / 2 + 1, bw - 16);
+        ctx.restore();
+      }
+
       cv.toBlob(b=>b?res(b):rej(new Error("PNG 轉檔失敗")),"image/png");
     };
     img.onerror=()=>rej(new Error("圖片載入失敗"));
@@ -239,13 +286,21 @@ $("go").onclick=async()=>{
 
     $("f1").value=chk.a;$("f2").value=chk.b;$("f3").value=chk.c;
 
-    const cleanB64 = String(result.base64 || "").replace(/\s+/g, "");
+    if (!result.base64) {
+      throw new Error("後端沒有回傳圖片資料（目前 mode=" + result.mode + "），請確認 GAS 有點「建立新版本」重新部署！");
+    }
+    const cleanB64 = String(result.base64).replace(/^data:image\/[a-z+]+;base64,/i, "").replace(/\s+/g, "");
     const realMime = cleanB64.startsWith("iVBOR") ? "image/png"
                    : cleanB64.startsWith("/9j/")  ? "image/jpeg"
-                   : (result.mimeType || "image/png");
+                   : cleanB64.startsWith("UklGR") ? "image/webp"
+                   : (result.mimeType || "image/jpeg");
     const dataUrl = "data:" + realMime + ";base64," + cleanB64;
-    blob = await dataUrlToBlob400x300(dataUrl);
 
+    try {
+      blob = await dataUrlToBlob400x300(dataUrl, result.speech);
+    } catch (imgErr) {
+      throw new Error("圖片解碼失敗（長度:" + cleanB64.length + ", 開頭:" + cleanB64.slice(0, 20) + "）");
+    }
 
     const elapsedSec = ((performance.now() - t0) / 1000).toFixed(1);
     $("img").src=URL.createObjectURL(blob);
