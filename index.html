@@ -97,7 +97,7 @@ input[type=text]{font:inherit;color:var(--ink);background:var(--bg);border:2px s
   </div>
   <div class="msg" id="upmsg" role="status"></div>
   <div class="row" id="folderRow" style="display:none">
-    <button class="btn blue" id="openFolder">📂 開啟雲端資料夾查看作品</button>
+    <button class="btn blue" id="openFolder">開啟【圖片漂浮牆】查看作品</button>
   </div>
 </div>
 </main>
@@ -344,12 +344,12 @@ $("up").onclick=async()=>{
     $("folderRow").style.display="flex";
   }catch(e){
     $("up").disabled=false;
-    say($("upmsg"),"❌ 上傳失敗（"+e.message+"），請長按上方圖片存檔，再點下方開啟資料夾手動上傳","err");
+    say($("upmsg"),"❌ 上傳失敗（"+e.message+"），請長按上方圖片存檔，再手動上傳","err");
     $("folderRow").style.display="flex";
   }
 };
 
-$("openFolder").onclick=()=>window.open(FOLDER,"_blank");
+$("openFolder").onclick=()=>window.open("drive-photo-wall.html","_blank");
 
 $("again").onclick=()=>{
   $("folderRow").style.display="none";
