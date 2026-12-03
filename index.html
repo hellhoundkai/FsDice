@@ -50,11 +50,17 @@ input[type=text]{font:inherit;color:var(--ink);background:var(--bg);border:2px s
 .msg{min-height:1.4em;margin-top:8px;font-weight:700}
 .err{color:#d6336c}.ok{color:#2b9348}
 .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.top-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.wall-link{display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-weight:800;font-size:.95rem;padding:8px 14px;border-radius:12px;background:var(--accent2);color:#fff;white-space:nowrap}
+.wall-link:active{transform:scale(0.96)}
 </style>
 </head>
 <body>
 <main>
-<h1>🎲 AI Story Dice</h1>
+<div class="top-bar">
+  <h1>🎲 AI Story Dice</h1>
+  <a href="drive-photo-wall.html" target="_blank" class="wall-link">🖼️ 圖片漂浮牆</a>
+</div>
 <p class="sub">擲骰子 → 選主題 → 填句子 → 產生插畫 → 一鍵上傳!</p>
 
 <div class="card">
