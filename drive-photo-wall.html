@@ -92,7 +92,7 @@ async function load(){
   if(CONFIG.FOLDER_ID.indexOf('貼在這裡')>-1||CONFIG.API_KEY.indexOf('貼在這裡')>-1){
     statusEl.textContent='請先在程式碼最上方的 CONFIG 填入 FOLDER_ID 與 API_KEY';return;
   }
-  var q="'"+CONFIG.FOLDER_ID+"' in parents and mimeType contains 'image/' and trashed=false";
+  var q="'"+CONFIG.FOLDER_ID+"' in parents and trashed=false";
   var url='https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(q)+
     '&fields='+encodeURIComponent('files(id,name,owners(displayName),createdTime)')+
     '&orderBy=createdTime%20desc&pageSize='+Math.min(100,Math.max(1,CONFIG.MAX_PHOTOS))+
@@ -116,5 +116,3 @@ setInterval(load,Math.max(10,CONFIG.REFRESH_SECONDS)*1000);
 </script>
 </body>
 </html>
-
-
