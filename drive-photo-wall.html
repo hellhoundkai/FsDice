@@ -33,13 +33,13 @@ var CONFIG = {
   API_KEY:   "AIzaSyCu8DvOcgdIEuWuPe9gi4mdwZrEbDidi9Y",  // Google Cloud 的 Drive API 金鑰
   UPLOAD_URL: "",                           // 選填：上傳用的 Google 表單網址，填了右下角就會出現上傳按鈕
   MAX_PHOTOS: 15,                           // 畫面上同時顯示最新的幾張
-  REFRESH_SECONDS: 30                       // 每幾秒檢查一次有沒有新照片
+  REFRESH_SECONDS: 5                        // 每幾秒自動檢查一次有沒有新照片（跨裝置自動更新）
 };
 // =========================================
 
 var stage=document.getElementById('stage'),statusEl=document.getElementById('status'),
 lb=document.getElementById('lb'),lbimg=document.getElementById('lbimg'),lbname=document.getElementById('lbname'),
-cards={},photosFolderId=null,bgLoaded=false;
+cards={},photosFolderId=null,bgLoaded=false,isLoading=false;
 
 if(CONFIG.UPLOAD_URL){var up=document.getElementById('up');up.href=CONFIG.UPLOAD_URL;up.style.display='block'}
 
@@ -55,11 +55,19 @@ function addCard(f){
   var el=document.createElement('div');el.className='card';
   var w=Math.round(rnd(130,210));el.style.width=w+'px';
   var img=document.createElement('img');img.alt='';
-  img.src='https://drive.google.com/thumbnail?id='+encodeURIComponent(f.id)+'&sz=w800';
+  var baseSrc='https://drive.google.com/thumbnail?id='+encodeURIComponent(f.id)+'&sz=w800';
+  var retries=0;
+  img.onerror=function(){
+    if(retries<4){
+      retries++;
+      setTimeout(function(){img.src=baseSrc+'&retry='+retries+'_'+Date.now()},2000);
+    }
+  };
+  img.src=baseSrc;
   var who=authorOf(f);
   var by=document.createElement('div');by.className='by';by.textContent='BY '+who;
   el.appendChild(img);el.appendChild(by);stage.appendChild(el);
-  var c={el:el,w:w,h:200,paused:false,name:who,src:img.src,
+  var c={el:el,w:w,h:200,paused:false,name:who,src:baseSrc,
     x:rnd(0,Math.max(10,innerWidth-w)),y:rnd(0,Math.max(10,innerHeight-200)),
     vx:rnd(.25,.7)*(Math.random()<.5?-1:1),vy:rnd(.2,.55)*(Math.random()<.5?-1:1)};
   img.onload=function(){c.h=el.offsetHeight};
@@ -94,7 +102,7 @@ async function driveList(q,fields,extra){
     '&supportsAllDrives=true&includeItemsFromAllDrives=true'+
     (extra||'')+
     '&key='+encodeURIComponent(CONFIG.API_KEY);
-  var r=await fetch(url);
+  var r=await fetch(url,{cache:'no-store'});
   if(!r.ok)throw new Error('HTTP '+r.status);
   var data=await r.json();
   return data.files||[];
@@ -130,9 +138,11 @@ async function initSubfolders(){
 }
 
 async function load(){
+  if(isLoading)return;
   if(CONFIG.FOLDER_ID.indexOf('貼在這裡')>-1||CONFIG.API_KEY.indexOf('貼在這裡')>-1){
     statusEl.textContent='請先在程式碼最上方的 CONFIG 填入 FOLDER_ID 與 API_KEY';return;
   }
+  isLoading=true;
   try{
     await initSubfolders();
     if(!photosFolderId){
@@ -154,10 +164,25 @@ async function load(){
   }catch(e){
     if(!Object.keys(cards).length){statusEl.style.display='flex';
       statusEl.textContent='讀取失敗（'+e.message+'）：請確認資料夾已設為「知道連結的任何人可檢視」，且 API 金鑰正確';}
+  }finally{
+    isLoading=false;
   }
 }
+
+// 同裝置的分頁上傳成功時立刻刷新（0 秒延遲）
+if(typeof BroadcastChannel!=='undefined'){
+  var ch=new BroadcastChannel('fsdice-photo-wall');
+  ch.onmessage=function(){load()};
+}
+window.addEventListener('storage',function(e){
+  if(e.key==='fsdice-photo-wall-updated')load();
+});
+document.addEventListener('visibilitychange',function(){
+  if(!document.hidden)load();
+});
+
 load();
-setInterval(load,Math.max(10,CONFIG.REFRESH_SECONDS)*1000);
+setInterval(load,Math.max(3,CONFIG.REFRESH_SECONDS)*1000);
 </script>
 </body>
 </html>
