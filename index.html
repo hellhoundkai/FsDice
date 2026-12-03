@@ -347,6 +347,7 @@ $("up").onclick=async()=>{
     if(!data.ok)throw new Error(data.error||"上傳失敗");
 
     say($("upmsg"),"✅ 上傳成功！作品已直接存進老師的雲端硬碟資料夾 🎉","ok");
+    try{if(typeof BroadcastChannel!=="undefined"){const ch=new BroadcastChannel("fsdice-photo-wall");ch.postMessage({type:"uploaded",at:Date.now()});ch.close();}localStorage.setItem("fsdice-photo-wall-updated",String(Date.now()));}catch(_){}
     $("folderRow").style.display="flex";
   }catch(e){
     $("up").disabled=false;
