@@ -95,7 +95,9 @@ async function load(){
   var q="'"+CONFIG.FOLDER_ID+"' in parents and mimeType contains 'image/' and trashed=false";
   var url='https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(q)+
     '&fields='+encodeURIComponent('files(id,name,owners(displayName),createdTime)')+
-    '&orderBy=createdTime%20desc&pageSize='+Math.min(100,Math.max(1,CONFIG.MAX_PHOTOS))+'&key='+encodeURIComponent(CONFIG.API_KEY);
+    '&orderBy=createdTime%20desc&pageSize='+Math.min(100,Math.max(1,CONFIG.MAX_PHOTOS))+
+    '&supportsAllDrives=true&includeItemsFromAllDrives=true'+
+    '&key='+encodeURIComponent(CONFIG.API_KEY);
   try{
     var r=await fetch(url);
     if(!r.ok)throw new Error('HTTP '+r.status);
