@@ -9,7 +9,7 @@
 @media (prefers-color-scheme:dark){:root{--bg:#0d1b2a;--ink:#e8f1f8;--card:#1b2f44;--muted:#9bb5c9;--accent:#4db3f0;--shadow:rgba(0,0,0,.5)}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{background:var(--bg) url("背景/背景.JPG") center/cover no-repeat fixed;color:var(--ink);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",Arial,sans-serif;overflow:hidden}
+body{background:var(--bg) center/cover no-repeat fixed;color:var(--ink);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",Arial,sans-serif;overflow:hidden}
 #stage{position:fixed;inset:0;overflow:hidden}
 .card{position:absolute;left:0;top:0;background:var(--card);padding:8px 8px 6px;border-radius:12px;box-shadow:0 8px 22px var(--shadow);will-change:transform;cursor:zoom-in;user-select:none}
 .card img{display:block;width:100%;height:auto;max-height:220px;object-fit:cover;border-radius:6px;pointer-events:none}
@@ -29,7 +29,7 @@ body{background:var(--bg) url("背景/背景.JPG") center/cover no-repeat fixed;
 <script>
 // ====== 設定區：把你的資料填在這裡 ======
 var CONFIG = {
-  FOLDER_ID: "12epf0d7z9IZKIWqKLDbQhFe0jgDnzEPB",   // 資料夾網址 .../folders/【這一段】
+  FOLDER_ID: "12epf0d7z9IZKIWqKLDbQhFe0jgDnzEPB",   // 主資料夾網址 .../folders/【這一段】（裡面有「生成圖」與「背景」子資料夾）
   API_KEY:   "AIzaSyCu8DvOcgdIEuWuPe9gi4mdwZrEbDidi9Y",  // Google Cloud 的 Drive API 金鑰
   UPLOAD_URL: "",                           // 選填：上傳用的 Google 表單網址，填了右下角就會出現上傳按鈕
   MAX_PHOTOS: 15,                           // 畫面上同時顯示最新的幾張
@@ -39,7 +39,7 @@ var CONFIG = {
 
 var stage=document.getElementById('stage'),statusEl=document.getElementById('status'),
 lb=document.getElementById('lb'),lbimg=document.getElementById('lbimg'),lbname=document.getElementById('lbname'),
-cards={};
+cards={},photosFolderId=null,bgLoaded=false;
 
 if(CONFIG.UPLOAD_URL){var up=document.getElementById('up');up.href=CONFIG.UPLOAD_URL;up.style.display='block'}
 
@@ -88,24 +88,69 @@ function tick(){
 }
 requestAnimationFrame(tick);
 
+async function driveList(q,fields,extra){
+  var url='https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(q)+
+    '&fields='+encodeURIComponent(fields||'files(id,name,mimeType)')+
+    '&supportsAllDrives=true&includeItemsFromAllDrives=true'+
+    (extra||'')+
+    '&key='+encodeURIComponent(CONFIG.API_KEY);
+  var r=await fetch(url);
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  var data=await r.json();
+  return data.files||[];
+}
+
+async function initSubfolders(){
+  if(photosFolderId&&bgLoaded)return;
+  var folders=await driveList(
+    "'"+CONFIG.FOLDER_ID+"' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false",
+    'files(id,name)'
+  );
+  var genFolder=folders.find(function(f){return f.name.trim()==='生成圖'})||
+                folders.find(function(f){return f.name.indexOf('生成圖')>-1});
+  var bgFolder=folders.find(function(f){return f.name.trim()==='背景'})||
+               folders.find(function(f){return f.name.indexOf('背景')>-1});
+
+  if(genFolder)photosFolderId=genFolder.id;
+
+  if(bgFolder&&!bgLoaded){
+    var bgFiles=await driveList(
+      "'"+bgFolder.id+"' in parents and mimeType!='application/vnd.google-apps.folder' and trashed=false",
+      'files(id,name,mimeType)'
+    );
+    var bgImg=bgFiles.find(function(f){return /^背景\.(jpe?g|png|webp)$/i.test(f.name.trim())})||
+              bgFiles.find(function(f){return (f.mimeType||'').indexOf('image/')===0})||
+              bgFiles[0];
+    if(bgImg){
+      var bgUrl='https://drive.google.com/thumbnail?id='+encodeURIComponent(bgImg.id)+'&sz=w2000';
+      document.body.style.backgroundImage='url("'+bgUrl+'")';
+      bgLoaded=true;
+    }
+  }
+}
+
 async function load(){
   if(CONFIG.FOLDER_ID.indexOf('貼在這裡')>-1||CONFIG.API_KEY.indexOf('貼在這裡')>-1){
     statusEl.textContent='請先在程式碼最上方的 CONFIG 填入 FOLDER_ID 與 API_KEY';return;
   }
-  var q="'"+CONFIG.FOLDER_ID+"' in parents and trashed=false";
-  var url='https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(q)+
-    '&fields='+encodeURIComponent('files(id,name,owners(displayName),createdTime)')+
-    '&orderBy=createdTime%20desc&pageSize='+Math.min(100,Math.max(1,CONFIG.MAX_PHOTOS))+
-    '&supportsAllDrives=true&includeItemsFromAllDrives=true'+
-    '&key='+encodeURIComponent(CONFIG.API_KEY);
   try{
-    var r=await fetch(url);
-    if(!r.ok)throw new Error('HTTP '+r.status);
-    var data=await r.json(),files=data.files||[],seen={};
+    await initSubfolders();
+    if(!photosFolderId){
+      statusEl.style.display='flex';
+      statusEl.textContent='找不到「生成圖」子資料夾，請確認資料夾名稱與公開權限';
+      return;
+    }
+    var q="'"+photosFolderId+"' in parents and mimeType!='application/vnd.google-apps.folder' and trashed=false";
+    var files=await driveList(
+      q,
+      'files(id,name,owners(displayName),createdTime)',
+      '&orderBy=createdTime%20desc&pageSize='+Math.min(100,Math.max(1,CONFIG.MAX_PHOTOS))
+    );
+    var seen={};
     files.forEach(function(f){seen[f.id]=1;addCard(f)});
     for(var id in cards){if(!seen[id]){cards[id].el.remove();delete cards[id]}}
     statusEl.style.display=files.length?'none':'flex';
-    if(!files.length)statusEl.textContent='資料夾裡還沒有照片';
+    if(!files.length)statusEl.textContent='「生成圖」資料夾裡還沒有照片';
   }catch(e){
     if(!Object.keys(cards).length){statusEl.style.display='flex';
       statusEl.textContent='讀取失敗（'+e.message+'）：請確認資料夾已設為「知道連結的任何人可檢視」，且 API 金鑰正確';}
